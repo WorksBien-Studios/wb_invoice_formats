@@ -1,0 +1,17 @@
+[build-system]
+requires = ["flit_core>=3.4,<4"]
+build-backend = "flit_core.buildapi"
+
+[project]
+name = "wb_invoice_formats"
+version = "0.3.0"
+description = "Per-customer print formats and draft service installments for ERPNext"
+authors = [{name = "WorksBien Studios Inc."}]
+requires-python = ">=3.10"
+dependencies = []
+license = {file = "LICENSE"}
+readme = "README.md"
+
+[tool.bench.frappe-dependencies]
+frappe = ">=15.0.0,<17.0.0"
+erpnext = ">=15.0.0,<17.0.0"

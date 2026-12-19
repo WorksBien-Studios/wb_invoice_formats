@@ -1,0 +1,11 @@
+app_name = "wb_invoice_formats"
+app_title = "Invoice Formats"
+app_publisher = "WorksBien Studios Inc."
+app_description = "Customer print layouts and staged service drafts"
+app_email = "info@worksbienstudios.com"
+app_license = "GPL-3.0"
+required_apps = ["erpnext"]
+after_install = "wb_invoice_formats.api.install"
+after_migrate = "wb_invoice_formats.api.install"
+doctype_js = {"Sales Order": "public/js/order.js", "Customer": "public/js/customer.js", "Sales Invoice": "public/js/invoice.js"}
+doctype_list_js = {"Sales Invoice": "public/js/batch.js"}

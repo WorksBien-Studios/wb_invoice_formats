@@ -1,0 +1,28 @@
+<article style="font-family:Arial,sans-serif;font-size:14px;line-height:1.6;overflow-wrap:anywhere">
+<div style="border-top:5px solid #263348;padding:20px 0;">
+<b style="color:#263348">{{ doc.company | e }}</b>
+<h2 style="margin:10px 0;font-size:24px">{{ _("Invoice") | e }} &nbsp; {{ doc.name | e }}</h2>{{ _("Bill To") | e }} &nbsp; <b>{{ doc.customer_name | e }}</b>
+<p>{{ _("Posting Date") | e }} {{ doc.get_formatted("posting_date") | e }} · {{ _("Due Date") | e }} {{ doc.get_formatted("due_date") | e }}</p>
+</div>{% if doc.docstatus == 0 %}<p>
+<strong>{{ _("Draft") | e }}</strong>
+</p>{% elif doc.docstatus == 2 %}<p>
+<strong>{{ _("Cancelled") | e }}</strong>
+</p>{% endif %}
+<table cellpadding="7" style="width:100%;border-collapse:collapse;text-align:left">
+<thead style="background:#eef0f5;color:#252836">
+<tr>
+<th>{{ _("Item") | e }}</th>
+<th>{{ _("Qty") | e }}</th>
+<th style="text-align:right">{{ _("Amount") | e }}</th>
+</tr>
+</thead>
+<tbody>{% for row in doc.get("items") %}<tr>
+<td>{{ row.item_name | e }}</td>
+<td>{{ row.qty | e }}</td>
+<td align="right">{{ row.get_formatted("amount", doc) | e }}</td>
+</tr>{% endfor %}</tbody>
+</table>
+<p>{{ _("Net Total") | e }} {{ doc.get_formatted("net_total") | e }} · {{ _("Taxes") | e }} {{ doc.get_formatted("total_taxes_and_charges") | e }}</p>
+<div style="margin-top:16px;padding:10px 0;border-top:1px solid #c5cbd0;text-align:right;color:#263348;font-weight:bold">{{ _("Grand Total") | e }} &nbsp; {{ doc.get_formatted("grand_total") | e }}</div>
+<p>{{ doc.currency | e }}</p>
+</article>

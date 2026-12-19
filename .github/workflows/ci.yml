@@ -1,0 +1,35 @@
+name: Invoice Formats
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare isolated test dependencies
+        run: |
+          python3 -m venv "$RUNNER_TEMP/ci"
+          echo "$RUNNER_TEMP/ci/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/ci/bin/python" -m pip install --only-binary=:all: ruff==0.14.14 jinja2==3.1.6 markupsafe==3.0.3 flit_core==3.12.0
+      - name: Python lint and browser script syntax
+        run: |
+          ruff check --select E9,F63,F7,F82 .
+          for script in wb_invoice_formats/public/js/*.js; do node --check "$script"; done
+      - name: Server contracts and non-destructive migrations
+        run: |
+          python tests/batch_contract.py
+          python tests/install_contract.py
+      - name: Validate distributable and render every invoice layout
+        run: |
+          python -m pip wheel --no-build-isolation --no-deps -w dist .
+          python tests/render.py
