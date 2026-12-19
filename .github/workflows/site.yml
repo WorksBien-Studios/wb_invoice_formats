@@ -1,0 +1,29 @@
+name: ERPNext site
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'wb_invoice_formats/**'
+      - 'pyproject.toml'
+      - 'tests/site.sh'
+      - '.github/workflows/site.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  site:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        release: [v15.129.3, v16.64.0]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install and migrate a throwaway site
+        run: bash tests/site.sh "${{ matrix.release }}"
