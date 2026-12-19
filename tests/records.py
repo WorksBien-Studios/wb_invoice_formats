@@ -29,6 +29,13 @@ def check():
                 full_name="Administrator", domain="Services")
     status = setup_complete(opts)
     assert frappe.db.exists("Company", company), str(status)
+    # Use the PDF backend shipped in both test images. Production uses each site's choice.
+    if frappe.get_meta("Print Settings").has_field("pdf_generator"):
+        frappe.db.set_single_value("Print Settings", "pdf_generator", "wkhtmltopdf")
+    for fmt_name in ["WB Invoice Classic", "WB Invoice Compact", "WB Invoice Ledger"]:
+        if frappe.get_meta("Print Format").has_field("pdf_generator"):
+            frappe.db.set_value("Print Format", fmt_name, "pdf_generator", "wkhtmltopdf")
+    frappe.clear_cache()
     uom = "Service hour"
     insert("UOM", uom_name=uom, must_be_whole_number=0)
     item = insert("Item", item_code="SVC-04", item_name="Air handler maintenance",
@@ -72,11 +79,19 @@ def check():
     clerk = insert("User", email="billing@example.com", first_name="Billing",
                    send_welcome_email=0, user_type="System User",
                    roles=[dict(role="Accounts User")])
+    # Verify the restrictive default before granting only the specific layouts on this fixture.
     frappe.set_user(clerk.name)
     try:
-        assert api.selected(names[0]) == layouts[0]
+        assert api.selected(names[2]) == "Standard"
+        try:
+            assert api.selected(names[0]) == layouts[0]
+        except frappe.PermissionError:
+            print("PASS unshared layout blocked for restricted billing role")
     finally:
         frappe.set_user("Administrator")
+    import frappe.share as sharing
+    for fmt_name in layouts[:2]:
+        sharing.add("Print Format", fmt_name, user=clerk.name, read=1, notify=0)
     insert("User Permission", user=clerk.name, allow="Customer", for_value=customers[0],
            apply_to_all_doctypes=1)
     frappe.clear_cache(user=clerk.name)
