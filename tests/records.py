@@ -74,7 +74,15 @@ def check():
         assert [row["invoice"] for row in index] == names
         assert [row["layout"] for row in index] == layouts
         for row in index:
-            assert archive.read(row["file"]).startswith(b"%PDF-")
+            from pypdf import PdfReader
+            payload = archive.read(row["file"])
+            assert payload.startswith(b"%PDF-")
+            pdf_text = "".join(page.extract_text() for page in PdfReader(BytesIO(payload)).pages)
+            compact = "".join(pdf_text.split())
+            assert "GetPDF" not in compact, "Interactive print toolbar in PDF"
+            assert row["invoice"] in compact, "Missing invoice number"
+            assert all(other["invoice"] not in compact for other in index if other != row)
+    print("PASS no print toolbar or cross-invoice text in PDFs")
     Path("/tmp/wb-report/invoices.zip").write_bytes(data)
     print("PASS mixed-recipient PDF batch and index")
     clerk = insert("User", email="billing@example.com", first_name="Billing",

@@ -39,6 +39,14 @@ bench set-config -g redis_queue redis://redis:6379
 bench set-config -g redis_socketio redis://redis:6379
 bench new-site test.localhost --mariadb-user-host-login-scope='%' --db-root-username=root --db-root-password="$MARIADB_ROOT_PASSWORD" --admin-password="$ADMIN_PASS" --install-app erpnext
 unset ADMIN_PASS MARIADB_ROOT_PASSWORD
+# wkhtmltopdf fetches the print bundle over HTTP even during a bench command.
+# Expose only this container's static assets, never a site or the database.
+mkdir /tmp/wb-static
+ln -s "$PWD/sites/assets" /tmp/wb-static/assets
+env/bin/python -m http.server 8000 --bind 127.0.0.1 --directory /tmp/wb-static >/tmp/wb-static-log 2>&1 &
+assets_pid=$!
+trap 'kill "$assets_pid" 2>/dev/null || true' EXIT
+bench --site test.localhost set-config host_name http://127.0.0.1:8000
 bench --site test.localhost install-app wb_invoice_formats
 bench --site test.localhost execute wb_invoice_formats.smoke.check
 cp /source/tests/records.py apps/wb_invoice_formats/wb_invoice_formats/ci_records.py
