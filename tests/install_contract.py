@@ -55,3 +55,24 @@ for bad in ("", {}, ["Invoice"], "x" * 141):
         continue
     raise AssertionError("Invalid identifier")
 print("INSTALL AND INPUT PASS")
+
+class Conflict(Exception):
+    pass
+
+
+calls = []
+frappe.QueryDeadlockError = Conflict
+def conflict(*args):
+    calls.append(args)
+    raise Conflict()
+
+
+api._stage = conflict
+try:
+    api.stage("SO-fixture")
+except ValueError as exc:
+    assert "review linked drafts" in str(exc)
+else:
+    raise AssertionError("Conflict lost")
+assert len(calls) == 1
+print("CONCURRENT WRITE GUARD PASS")

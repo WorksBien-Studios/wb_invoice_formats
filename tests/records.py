@@ -64,6 +64,7 @@ def check():
              sale("Sales Invoice", 1, 425).name]
     layouts = ["WB Invoice Classic", "WB Invoice Compact", "Standard"]
     assert [api.selected(n) for n in names] == layouts
+    Path("/tmp/wb-report/fixture.json").write_text(json.dumps(names))
     print("PASS customer, override and Standard on three saved invoices")
     batch.download(names)
     data = frappe.local.response.pop("filecontent")
@@ -149,8 +150,13 @@ def race():
         frappe.db.commit()
         print("DRAFT_CREATED")
     except frappe.ValidationError as exc:
-        assert "draft already exists" in str(exc)
         frappe.db.rollback()
+        if "Concurrent order update" in str(exc):
+            # Confirm the competing transaction really created the linked draft.
+            assert frappe.db.count("Sales Invoice Item", {"sales_order": name, "docstatus": 0}) == 1
+            print("PASS concurrent write conflict explained and reconciled")
+        else:
+            assert "draft already exists" in str(exc)
         print("DUPLICATE_STOPPED")
 
 

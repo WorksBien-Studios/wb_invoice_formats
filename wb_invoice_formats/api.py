@@ -55,6 +55,15 @@ def selected(invoice):
 
 @frappe.whitelist(methods=["POST"])
 def stage(order, mode="Remaining", amount="0"):
+    # A competing request can invalidate an earlier MariaDB snapshot before
+    # the row lock returns. Never replay a financial write on the user's behalf.
+    try:
+        return _stage(order, mode, amount)
+    except getattr(frappe, "QueryDeadlockError", ()):
+        frappe.throw("Concurrent order update. Reload the order and review linked drafts before continuing.")
+
+
+def _stage(order, mode, amount):
     require_name(order)
     if not frappe.has_permission("Sales Invoice", "create"):
         frappe.throw("Invoice creation permission required.", frappe.PermissionError)
