@@ -76,3 +76,39 @@ else:
     raise AssertionError("Conflict lost")
 assert len(calls) == 1
 print("CONCURRENT WRITE GUARD PASS")
+
+
+# A live bench check must never fetch an editable template or invoke a renderer.
+from wb_invoice_formats import smoke
+
+
+def metadata(dt, name, columns, as_dict=False):
+    assert dt == "Print Format" and as_dict
+    assert columns == ["doc_type", "disabled"]
+    if name not in layouts:
+        return None
+    return SimpleNamespace(doc_type=layouts[name]["doc_type"], disabled=layouts[name].get("disabled", 0))
+
+
+frappe.db.get_value = metadata
+frappe.get_meta = lambda dt: SimpleNamespace(get_field=lambda key: SimpleNamespace(
+    fieldtype="Link", options="Print Format"
+))
+key = "WB Invoice Ledger"
+for bad in ("disabled", "wrong type", "missing"):
+    layouts[key] = {"doc_type": "Sales Invoice", "disabled": 0}
+    if bad == "disabled":
+        layouts[key]["disabled"] = 1
+    elif bad == "wrong type":
+        layouts[key]["doc_type"] = "Customer"
+    else:
+        del layouts[key]
+    try:
+        smoke.check()
+    except RuntimeError as exc:
+        assert "Ledger" in str(exc)
+    else:
+        raise AssertionError("Unsafe layout accepted")
+layouts[key] = {"doc_type": "Sales Invoice", "disabled": 0, "html": object()}
+assert smoke.check() == {"links": 2, "layouts": 3, "saved_invoices": 0}
+print("METADATA ONLY PASS")

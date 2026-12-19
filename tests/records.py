@@ -15,9 +15,40 @@ def insert(dt, **values):
     return frappe.get_doc(dict(doctype=dt, **values)).insert()
 
 
+def check_packaged_layouts():
+    """Render only the three source-controlled files in this disposable test."""
+    from frappe.utils.pdf import get_pdf
+    from jinja2 import FileSystemLoader
+    from jinja2.sandbox import SandboxedEnvironment
+    from pypdf import PdfReader
+
+    root = Path(api.__file__).resolve().parent / "layouts"
+    templates = SandboxedEnvironment(loader=FileSystemLoader(str(root)), autoescape=True)
+    templates.globals["_"] = frappe._
+    pages = {}
+    for title in ("Classic", "Compact", "Ledger"):
+        doc = frappe.new_doc("Sales Invoice")
+        doc.update({"customer_name": "A <B>", "company": "Synthetic", "currency": "CAD"})
+        doc.append("items", {"item_name": "Demo item", "qty": 1, "amount": 20})
+        if title == "Compact":
+            for index in range(96):
+                doc.append("items", {"item_name": f"Line {index + 2}", "qty": 1, "amount": 5})
+        html = templates.get_template(title + ".html").render(doc=doc)
+        if "Demo item" not in html or "A <B>" in html or "&lt;B&gt;" not in html:
+            raise RuntimeError("Invalid rendering for " + title)
+        pdf = get_pdf('<html><head><meta charset="utf-8"></head><body>' + html + '</body></html>')
+        if not pdf.startswith(b"%PDF-"):
+            raise RuntimeError("Missing PDF for " + title)
+        pages[title] = len(PdfReader(BytesIO(pdf)).pages)
+        if pages[title] < (2 if title == "Compact" else 1):
+            raise RuntimeError("Check pagination for " + title)
+    print("PASS packaged layout escaping and pagination", pages)
+
+
 def check():
     assert frappe.local.site == "test.localhost"
     assert not frappe.db.count("Company"), "Requires a fresh site"
+    check_packaged_layouts()
     from frappe.desk.page.setup_wizard.setup_wizard import setup_complete
 
     yr = date.today().year

@@ -4,7 +4,7 @@ build-backend = "flit_core.buildapi"
 
 [project]
 name = "wb_invoice_formats"
-version = "0.3.0"
+version = "0.3.1"
 description = "Per-customer print formats and draft service installments for ERPNext"
 authors = [{name = "WorksBien Studios Inc."}]
 requires-python = ">=3.10"
