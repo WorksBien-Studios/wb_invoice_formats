@@ -68,22 +68,46 @@ def check():
     assert [api.selected(n) for n in names] == layouts
     Path("/tmp/wb-report/fixture.json").write_text(json.dumps(names))
     print("PASS customer, override and Standard on three saved invoices")
-    batch.download(names)
+    if chromium:
+        # Frappe merges headers/footers using pypdf, which replaces /Producer.
+        # Record the raw browser output and the exact bytes after its real merge.
+        from unittest.mock import patch
+        from pypdf import PdfReader
+        from frappe.utils.pdf_generator.pdf_merge import PDFTransformer
+
+        rendered = []
+        transform = PDFTransformer.transform_pdf
+
+        def check_render(instance, *args, **kwargs):
+            raw = instance.body_pdf
+            body = PdfReader(BytesIO(raw)) if isinstance(raw, bytes) else raw
+            producer = (body.metadata or {}).get("/Producer", "")
+            assert "Skia/PDF" in producer, "Unexpected page producer " + producer
+            merged = transform(instance, *args, **kwargs)
+            rendered.append(merged)
+            print("PASS native Chromium body before merge", producer)
+            return merged
+
+        with patch.object(PDFTransformer, "transform_pdf", check_render):
+            batch.download(names)
+        assert len(rendered) == len(names), "Expected one Chromium render per invoice"
+    else:
+        batch.download(names)
     data = frappe.local.response.pop("filecontent")
     with ZipFile(BytesIO(data)) as archive:
         assert archive.testzip() is None and len(archive.namelist()) == 4
         index = json.loads(archive.read("index.json"))
         assert [row["invoice"] for row in index] == names
         assert [row["layout"] for row in index] == layouts
-        for row in index:
+        for position, row in enumerate(index):
             from pypdf import PdfReader
             payload = archive.read(row["file"])
             assert payload.startswith(b"%PDF-")
             reader = PdfReader(BytesIO(payload))
             if chromium:
                 producer = (reader.metadata or {}).get("/Producer", "")
-                assert "Skia/PDF" in producer, "Expected browser output, got " + producer
-                print("PASS native Chromium output", producer)
+                assert payload == rendered[position], "Archive differs from browser pipeline"
+                print("PASS exact rendered invoice in archive", row["layout"], producer)
             pdf_text = "".join(page.extract_text() for page in reader.pages)
             compact = "".join(pdf_text.split())
             assert "GetPDF" not in compact, "Interactive print toolbar in PDF"
