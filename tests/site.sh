@@ -17,7 +17,20 @@ export ADMIN_PASS="$(openssl rand -hex 20)"
 docker run -d --network "$network" --network-alias db --name "$network-db" \
   -e MARIADB_ROOT_PASSWORD mariadb:11.8 --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
 docker run -d --network "$network" --network-alias redis --name "$network-redis" redis:6.2-alpine
-docker pull "frappe/erpnext:$1"
+image="frappe/erpnext:$1"
+docker pull "$image"
+# Install the Debian renderer in a disposable test image only. No credentials are
+# passed into the image build. The tested site still runs as the frappe user.
+if [[ "$1" == v16.* ]]; then
+  docker build --build-arg "BASE=$image" -t wb-erpnext-browser:test - <<'DOCKER'
+ARG BASE
+FROM ${BASE}
+USER root
+RUN apt-get update && apt-get install --no-install-recommends -y chromium-headless-shell && rm -rf /var/lib/apt/lists/*
+USER frappe
+DOCKER
+  image=wb-erpnext-browser:test
+fi
 for attempt in {1..45}; do
   if docker exec "$network-db" healthcheck.sh --connect --innodb_initialized; then break; fi
   sleep 2
@@ -25,7 +38,7 @@ done
 mkdir -p "$PWD/report"
 sudo chown 1000:1000 "$PWD/report"
 docker run --rm -i -v "$PWD/report:/tmp/wb-report" --network "$network" -v "$PWD:/source:ro" \
-  -e MARIADB_ROOT_PASSWORD -e ADMIN_PASS "frappe/erpnext:$1" bash -se <<'INSIDE'
+  -e MARIADB_ROOT_PASSWORD -e ADMIN_PASS --shm-size=1g "$image" bash -se <<'INSIDE'
 cd /home/frappe/frappe-bench
 test -s sites/assets/assets.json
 mkdir -p apps/wb_invoice_formats
@@ -37,6 +50,10 @@ bench set-config -gp db_port 3306
 bench set-config -g redis_cache redis://redis:6379
 bench set-config -g redis_queue redis://redis:6379
 bench set-config -g redis_socketio redis://redis:6379
+if command -v chromium-headless-shell >/dev/null; then
+  chromium-headless-shell --version
+  bench set-config -g chromium_path "$(command -v chromium-headless-shell)"
+fi
 bench new-site test.localhost --mariadb-user-host-login-scope='%' --db-root-username=root --db-root-password="$MARIADB_ROOT_PASSWORD" --admin-password="$ADMIN_PASS" --install-app erpnext
 unset ADMIN_PASS MARIADB_ROOT_PASSWORD
 # wkhtmltopdf fetches the print bundle over HTTP even during a bench command.

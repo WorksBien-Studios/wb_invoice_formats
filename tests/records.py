@@ -29,12 +29,14 @@ def check():
                 full_name="Administrator", domain="Services")
     status = setup_complete(opts)
     assert frappe.db.exists("Company", company), str(status)
-    # Use the PDF backend shipped in both test images. Production uses each site's choice.
+    # Exercise a real browser on version 16. Check the PDF producer below.
+    chromium = frappe.__version__.split(".")[0] == "16"
+    generator = "chrome" if chromium else "wkhtmltopdf"
     if frappe.get_meta("Print Settings").has_field("pdf_generator"):
-        frappe.db.set_single_value("Print Settings", "pdf_generator", "wkhtmltopdf")
+        frappe.db.set_single_value("Print Settings", "pdf_generator", generator)
     for fmt_name in ["WB Invoice Classic", "WB Invoice Compact", "WB Invoice Ledger"]:
         if frappe.get_meta("Print Format").has_field("pdf_generator"):
-            frappe.db.set_value("Print Format", fmt_name, "pdf_generator", "wkhtmltopdf")
+            frappe.db.set_value("Print Format", fmt_name, "pdf_generator", generator)
     frappe.clear_cache()
     uom = "Service hour"
     insert("UOM", uom_name=uom, must_be_whole_number=0)
@@ -77,7 +79,12 @@ def check():
             from pypdf import PdfReader
             payload = archive.read(row["file"])
             assert payload.startswith(b"%PDF-")
-            pdf_text = "".join(page.extract_text() for page in PdfReader(BytesIO(payload)).pages)
+            reader = PdfReader(BytesIO(payload))
+            if chromium:
+                producer = (reader.metadata or {}).get("/Producer", "")
+                assert "Skia/PDF" in producer, "Expected browser output, got " + producer
+                print("PASS native Chromium output", producer)
+            pdf_text = "".join(page.extract_text() for page in reader.pages)
             compact = "".join(pdf_text.split())
             assert "GetPDF" not in compact, "Interactive print toolbar in PDF"
             assert row["invoice"] in compact, "Missing invoice number"
