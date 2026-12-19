@@ -23,8 +23,9 @@ for attempt in {1..45}; do
   sleep 2
 done
 docker run --rm -i --network "$network" -v "$PWD:/source:ro" \
-  -e MARIADB_ROOT_PASSWORD -e ADMIN_PASS --entrypoint bash "frappe/erpnext:$1" -se <<'INSIDE'
+  -e MARIADB_ROOT_PASSWORD -e ADMIN_PASS "frappe/erpnext:$1" bash -se <<'INSIDE'
 cd /home/frappe/frappe-bench
+test -s sites/assets/assets.json
 mkdir -p apps/wb_invoice_formats
 cp -r /source/{pyproject.toml,LICENSE,README.md,wb_invoice_formats} apps/wb_invoice_formats/
 bench pip install --no-deps -e ./apps/wb_invoice_formats
