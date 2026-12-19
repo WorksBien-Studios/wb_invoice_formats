@@ -18,6 +18,8 @@ with ZipFile(next(Path("dist").glob("*.whl"))) as package:
     assert len(layouts) == 3
     assert len([n for n in package.namelist() if n.endswith(".js")]) == 4
     assert "wb_invoice_formats/modules.txt" in package.namelist()
+    assert "wb_invoice_formats/patches.txt" in package.namelist()
+    assert "wb_invoice_formats/hooks.py" in package.namelist()
     for path in layouts:
         template = env.from_string(package.read(path).decode())
         for state, label in enumerate(("Draft", "Invoice", "Cancelled")):

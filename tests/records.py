@@ -33,10 +33,14 @@ def check():
     insert("UOM", uom_name=uom, must_be_whole_number=0)
     item = insert("Item", item_code="SVC-04", item_name="Air handler maintenance",
                   item_group="All Item Groups", stock_uom=uom, is_stock_item=0)
+    group = insert("Customer Group", customer_group_name="Workshop accounts",
+                   parent_customer_group="All Customer Groups", is_group=0)
+    region = insert("Territory", territory_name="Harbour",
+                    parent_territory="All Territories", is_group=0)
     customers = []
     for name, layout in [("Cedar Studio", "Classic"), ("Stone Lane", None)]:
         cust = insert("Customer", customer_name=name, customer_type="Company",
-                      customer_group="All Customer Groups", territory="All Territories",
+                      customer_group=group.name, territory=region.name,
                       custom_wb_layout="WB Invoice "+layout if layout else None)
         customers.append(cust.name)
 
