@@ -6,6 +6,7 @@ on:
       - 'wb_invoice_formats/**'
       - 'pyproject.toml'
       - 'tests/site.sh'
+      - 'tests/records.py'
       - '.github/workflows/site.yml'
   workflow_dispatch:
 
@@ -27,3 +28,10 @@ jobs:
           persist-credentials: false
       - name: Install and migrate a throwaway site
         run: bash tests/site.sh "${{ matrix.release }}"
+      - name: Keep synthetic invoice samples
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sample-${{ matrix.release }}
+          path: report/invoices.zip
+          retention-days: 3
+          if-no-files-found: error

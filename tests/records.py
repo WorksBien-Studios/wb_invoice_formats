@@ -1,0 +1,144 @@
+"""Integration tests. Copied only into the empty, ephemeral CI site."""
+from datetime import date
+from decimal import Decimal
+from io import BytesIO
+from pathlib import Path
+from zipfile import ZipFile
+import json
+
+import frappe
+from frappe.utils import add_days, today
+from wb_invoice_formats import api, batch
+
+
+def insert(dt, **values):
+    return frappe.get_doc(dict(doctype=dt, **values)).insert()
+
+
+def check():
+    assert frappe.local.site == "test.localhost"
+    assert not frappe.db.count("Company"), "Requires a fresh site"
+    from frappe.desk.page.setup_wizard.setup_wizard import setup_complete
+
+    yr = date.today().year
+    company = "Harbour Workshop"
+    opts = dict(language="English", country="Canada", currency="CAD", timezone="America/Toronto",
+                time_zone="America/Toronto", company_name=company, company_abbr="HWK",
+                chart_of_accounts="Standard", fy_start_date=f"{yr}-01-01", fy_end_date=f"{yr}-12-31",
+                setup_demo=0, enable_telemetry=0, email="Administrator",
+                full_name="Administrator", domain="Services")
+    status = setup_complete(opts)
+    assert frappe.db.exists("Company", company), str(status)
+    uom = "Service hour"
+    insert("UOM", uom_name=uom, must_be_whole_number=0)
+    item = insert("Item", item_code="SVC-04", item_name="Air handler maintenance",
+                  item_group="All Item Groups", stock_uom=uom, is_stock_item=0)
+    customers = []
+    for name, layout in [("Cedar Studio", "Classic"), ("Stone Lane", None)]:
+        cust = insert("Customer", customer_name=name, customer_type="Company",
+                      customer_group="All Customer Groups", territory="All Territories",
+                      custom_wb_layout="WB Invoice "+layout if layout else None)
+        customers.append(cust.name)
+
+    def sale(dt, who, rate=1000, override=None):
+        return insert(dt, company=company, customer=customers[who], currency="CAD",
+                      transaction_date=today(), posting_date=today(), due_date=add_days(today(), 30),
+                      delivery_date=add_days(today(), 5), selling_price_list="Standard Selling",
+                      custom_wb_layout=override, ignore_pricing_rule=1,
+                      items=[dict(item_code=item.name, qty=1, rate=rate, uom=uom,
+                                  delivery_date=add_days(today(), 5))])
+
+    names = [sale("Sales Invoice", 0, 240).name,
+             sale("Sales Invoice", 0, 380, "WB Invoice Compact").name,
+             sale("Sales Invoice", 1, 425).name]
+    layouts = ["WB Invoice Classic", "WB Invoice Compact", "Standard"]
+    assert [api.selected(n) for n in names] == layouts
+    print("PASS customer, override and Standard on three saved invoices")
+    batch.download(names)
+    data = frappe.local.response.pop("filecontent")
+    with ZipFile(BytesIO(data)) as archive:
+        assert archive.testzip() is None and len(archive.namelist()) == 4
+        index = json.loads(archive.read("index.json"))
+        assert [row["invoice"] for row in index] == names
+        assert [row["layout"] for row in index] == layouts
+        for row in index:
+            assert archive.read(row["file"]).startswith(b"%PDF-")
+    Path("/tmp/wb-report/invoices.zip").write_bytes(data)
+    print("PASS mixed-recipient PDF batch and index")
+    clerk = insert("User", email="billing@example.com", first_name="Billing",
+                   send_welcome_email=0, user_type="System User",
+                   roles=[dict(role="Accounts User")])
+    frappe.set_user(clerk.name)
+    try:
+        assert api.selected(names[0]) == layouts[0]
+    finally:
+        frappe.set_user("Administrator")
+    insert("User Permission", user=clerk.name, allow="Customer", for_value=customers[0],
+           apply_to_all_doctypes=1)
+    frappe.clear_cache(user=clerk.name)
+    frappe.set_user(clerk.name)
+    try:
+        assert api.selected(names[0]) == layouts[0]
+        try:
+            batch.download(names)
+        except frappe.PermissionError:
+            assert not frappe.local.response.get("filecontent")
+        else:
+            raise AssertionError("Restricted invoice was released")
+    finally:
+        frappe.set_user("Administrator")
+    print("PASS restricted user can select authorized invoice, denied batch returns no file")
+    order = sale("Sales Order", 0).submit()
+
+    def draft(mode, value, total):
+        doc = frappe.get_doc("Sales Invoice", api.stage(order.name, mode, str(value)))
+        assert doc.docstatus == 0 and Decimal(str(doc.grand_total)) == Decimal(total)
+        assert doc.items[0].sales_order == order.name
+        return doc
+
+    first = draft("Percent", 40, 400)
+    try:
+        api.stage(order.name, "Remaining")
+    except frappe.ValidationError as exc:
+        assert "draft already exists" in str(exc)
+    else:
+        raise AssertionError("Duplicate draft created")
+    first.submit()
+    second = draft("Amount", 300, 300)
+    second.submit()
+    final = draft("Remaining", 0, 300)
+    final.delete()
+    second.cancel()
+    revised = draft("Remaining", 0, 600)
+    revised.delete()
+    print("PASS 40 percent, duplicate refusal, amount, 300 balance and 600 after cancellation")
+    race_order = sale("Sales Order", 1).submit()
+    frappe.db.set_default("wb_ci_race", race_order.name)
+    fmt = frappe.get_doc("Print Format", "WB Invoice Ledger")
+    fmt.html += "\n<!-- wb-ci-preserve -->"
+    fmt.save()
+    frappe.db.commit()
+    return {"orders": 2, "batch_size": 3, "restored_balance": 600}
+
+
+def race():
+    assert frappe.local.site == "test.localhost"
+    name = frappe.db.get_default("wb_ci_race")
+    assert name
+    try:
+        api.stage(name, "Amount", "200")
+        frappe.db.commit()
+        print("DRAFT_CREATED")
+    except frappe.ValidationError as exc:
+        assert "draft already exists" in str(exc)
+        frappe.db.rollback()
+        print("DUPLICATE_STOPPED")
+
+
+def verify():
+    assert frappe.local.site == "test.localhost"
+    name = frappe.db.get_default("wb_ci_race")
+    assert name
+    assert frappe.db.count("Sales Invoice Item", {"sales_order": name, "docstatus": 0}) == 1
+    assert "wb-ci-preserve" in frappe.get_doc("Print Format", "WB Invoice Ledger").html
+    print("PASS one draft after two processes, customized layout survived migration")

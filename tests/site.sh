@@ -22,7 +22,9 @@ for attempt in {1..45}; do
   if docker exec "$network-db" healthcheck.sh --connect --innodb_initialized; then break; fi
   sleep 2
 done
-docker run --rm -i --network "$network" -v "$PWD:/source:ro" \
+mkdir -p "$PWD/report"
+sudo chown 1000:1000 "$PWD/report"
+docker run --rm -i -v "$PWD/report:/tmp/wb-report" --network "$network" -v "$PWD:/source:ro" \
   -e MARIADB_ROOT_PASSWORD -e ADMIN_PASS "frappe/erpnext:$1" bash -se <<'INSIDE'
 cd /home/frappe/frappe-bench
 test -s sites/assets/assets.json
@@ -39,6 +41,20 @@ bench new-site test.localhost --mariadb-user-host-login-scope='%' --db-root-user
 unset ADMIN_PASS MARIADB_ROOT_PASSWORD
 bench --site test.localhost install-app wb_invoice_formats
 bench --site test.localhost execute wb_invoice_formats.smoke.check
+cp /source/tests/records.py apps/wb_invoice_formats/wb_invoice_formats/ci_records.py
+bench --site test.localhost execute wb_invoice_formats.ci_records.check
+bench --site test.localhost execute wb_invoice_formats.ci_records.race > /tmp/race-a 2>&1 &
+a=$!
+bench --site test.localhost execute wb_invoice_formats.ci_records.race > /tmp/race-b 2>&1 &
+b=$!
+result=0
+wait "$a" || result=1
+wait "$b" || result=1
+cat /tmp/race-a /tmp/race-b
+test "$result" -eq 0
+test "$(grep -h DRAFT_CREATED /tmp/race-{a,b} | wc -l)" -eq 1
+test "$(grep -h DUPLICATE_STOPPED /tmp/race-{a,b} | wc -l)" -eq 1
 bench --site test.localhost migrate
+bench --site test.localhost execute wb_invoice_formats.ci_records.verify
 bench --site test.localhost execute wb_invoice_formats.smoke.check
 INSIDE
